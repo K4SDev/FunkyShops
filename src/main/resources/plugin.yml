@@ -1,0 +1,32 @@
+name: BetaShop
+main: com.k4sdev.betashop.BetaShop
+version: "1.0.0"
+author: K4SDev
+description: Chest shops with coins, coloured signs and floating display items, for Minecraft Beta 1.7.3.
+commands:
+  shop:
+    description: Create and manage chest shops.
+    usage: /shop help
+  money:
+    description: Show your coin balance or someone else's.
+    aliases: [balance, bal]
+    usage: /money [player]
+  pay:
+    description: Pay coins to another player.
+    usage: /pay <player> <amount>
+  baltop:
+    description: The richest players.
+    usage: /baltop
+  eco:
+    description: Give, take or set a player's coins (admins).
+    usage: /eco <give|take|set> <player> <amount>
+permissions:
+  betashop.create:
+    description: Make your own shops.
+    default: true
+  betashop.admin:
+    description: Make admin shops with unlimited stock, and manage any shop.
+    default: op
+  betashop.eco:
+    description: Use /eco to change balances.
+    default: op

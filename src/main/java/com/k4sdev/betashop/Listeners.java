@@ -1,0 +1,159 @@
+package com.k4sdev.betashop;
+
+import org.bukkit.ChatColor;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockFormEvent;
+import org.bukkit.event.block.BlockFromToEvent;
+import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockListener;
+import org.bukkit.event.block.BlockPhysicsEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityListener;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerListener;
+import org.bukkit.event.player.PlayerPickupItemEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.event.world.WorldListener;
+
+/** All event handling, in the old (CB1060) listener style. */
+public class Listeners {
+    private final BetaShop plugin;
+    private final ShopManager shops;
+
+    public final PlayerListener player = new PlayerListener() {
+        @Override public void onPlayerJoin(PlayerJoinEvent e) { plugin.economy.ensureAccount(e.getPlayer().getName()); }
+
+        @Override public void onPlayerInteract(PlayerInteractEvent e) {
+            Block b = e.getClickedBlock();
+            if (b == null) return;
+            Shop s = shops.byBlock(b);
+            if (s == null) return;
+            Player p = e.getPlayer();
+            if (e.getAction() == Action.LEFT_CLICK_BLOCK) { shops.info(p, s); return; }
+            if (e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+            boolean isChest = b.getTypeId() == ShopManager.CHEST;
+            boolean owner = !s.admin && p.getName().equalsIgnoreCase(s.owner);
+            if (isChest && (owner || (s.admin && p.hasPermission("betashop.admin")))) {
+                e.setCancelled(false);   /* owner restocks: open normally, even if another plugin blocked it */
+                return;
+            }
+            e.setCancelled(true);       /* never let others open the chest */
+            if (owner) { shops.info(p, s); return; }
+            shops.trade(p, s);
+        }
+
+        @Override public void onPlayerPickupItem(PlayerPickupItemEvent e) {
+            if (shops.isDisplay(e.getItem())) e.setCancelled(true);
+        }
+
+        @Override public void onPlayerBucketEmpty(PlayerBucketEmptyEvent e) {
+            Block target = e.getBlockClicked().getRelative(e.getBlockFace());
+            if (shops.byDisplaySpot(target) != null || shops.byBlock(target) != null) e.setCancelled(true);
+        }
+    };
+
+    public final BlockListener block = new BlockListener() {
+        @Override public void onBlockBreak(BlockBreakEvent e) {
+            if (shops.byBlock(e.getBlock()) != null) {
+                e.setCancelled(true);
+                ShopManager.msg(e.getPlayer(), ChatColor.RED + "Shops can't be broken. The owner can use /shop remove.");
+            }
+        }
+
+        @Override public void onBlockPlace(BlockPlaceEvent e) {
+            Block b = e.getBlock();
+            if (shops.byDisplaySpot(b) != null) {
+                e.setCancelled(true);
+                ShopManager.msg(e.getPlayer(), ChatColor.RED + "You can't place blocks on a shop's display item.");
+                return;
+            }
+            if (b.getTypeId() == ShopManager.CHEST) {
+                /* a chest next to a shop would join it into a double chest and open up the shop's stock */
+                Block other = ShopManager.otherHalf(b);
+                Shop s = other == null ? null : shops.byChest(other);
+                if (s != null && (s.admin || !e.getPlayer().getName().equalsIgnoreCase(s.owner))) {
+                    e.setCancelled(true);
+                    ShopManager.msg(e.getPlayer(), ChatColor.RED + "You can't place a chest next to someone else's shop.");
+                }
+            }
+        }
+
+        @Override public void onBlockBurn(BlockBurnEvent e) { if (shops.byBlock(e.getBlock()) != null) e.setCancelled(true); }
+
+        @Override public void onBlockIgnite(BlockIgniteEvent e) {
+            Block b = e.getBlock();
+            if (shops.byDisplaySpot(b) != null || shops.byBlock(b) != null) e.setCancelled(true);
+        }
+
+        @Override public void onBlockFromTo(BlockFromToEvent e) {
+            Block to = e.getToBlock();
+            if (shops.byDisplaySpot(to) != null || shops.byBlock(to) != null) e.setCancelled(true);
+        }
+
+        @Override public void onBlockForm(BlockFormEvent e) {   /* snow and ice */
+            if (shops.byDisplaySpot(e.getBlock()) != null) e.setCancelled(true);
+        }
+
+        @Override public void onBlockPhysics(BlockPhysicsEvent e) {   /* keep the sign on the chest */
+            Block b = e.getBlock();
+            if (b.getTypeId() == ShopManager.WALL_SIGN && shops.bySign(b) != null) e.setCancelled(true);
+        }
+
+        @Override public void onBlockPistonExtend(BlockPistonExtendEvent e) {
+            BlockFace d = e.getDirection();
+            Block head = e.getBlock().getRelative(d);
+            if (touchesShop(head)) { e.setCancelled(true); return; }
+            for (Block b : e.getBlocks()) {
+                if (touchesShop(b) || touchesShop(b.getRelative(d))) { e.setCancelled(true); return; }
+            }
+        }
+
+        @Override public void onBlockPistonRetract(BlockPistonRetractEvent e) {
+            if (!e.isSticky()) return;
+            BlockFace d = e.getDirection();
+            if (touchesShop(e.getBlock().getRelative(d, 2)) || touchesShop(e.getBlock().getRelative(d))) e.setCancelled(true);
+        }
+    };
+
+    private boolean touchesShop(Block b) {
+        return shops.byBlock(b) != null || shops.byDisplaySpot(b) != null;
+    }
+
+    public final EntityListener entity = new EntityListener() {
+        @Override public void onEntityExplode(EntityExplodeEvent e) {
+            if (e.isCancelled()) return;
+            java.util.Iterator<Block> it = e.blockList().iterator();
+            while (it.hasNext()) if (shops.byBlock(it.next()) != null) it.remove();
+        }
+
+        @Override public void onEntityDamage(EntityDamageEvent e) {
+            if (e.getEntity() instanceof Item && shops.isDisplay(e.getEntity())) e.setCancelled(true);
+        }
+    };
+
+    public final WorldListener world = new WorldListener() {
+        @Override public void onChunkUnload(ChunkUnloadEvent e) {
+            if (!e.isCancelled()) shops.chunkUnload(e.getChunk());
+        }
+
+        @Override public void onChunkLoad(ChunkLoadEvent e) { shops.cleanChunk(e.getChunk()); }
+    };
+
+    public Listeners(BetaShop plugin) {
+        this.plugin = plugin;
+        this.shops = plugin.shops;
+    }
+}
