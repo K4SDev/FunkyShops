@@ -135,8 +135,14 @@ public class Listeners {
     public final EntityListener entity = new EntityListener() {
         @Override public void onEntityExplode(EntityExplodeEvent e) {
             if (e.isCancelled()) return;
+            boolean hitsShop = false;
             java.util.Iterator<Block> it = e.blockList().iterator();
-            while (it.hasNext()) if (shops.byBlock(it.next()) != null) it.remove();
+            while (it.hasNext()) if (shops.byBlock(it.next()) != null) { it.remove(); hitsShop = true; }
+            if (!hitsShop || Explosions.serverUsesEventList()) return;
+            /* CraftBukkit 1060 ignores changes to the block list, so the shop would be destroyed anyway:
+               cancel the explosion and break the other blocks ourselves, with their normal drops */
+            e.setCancelled(true);
+            Explosions.breakBlocks(e.blockList(), e.getYield());
         }
 
         @Override public void onEntityDamage(EntityDamageEvent e) {

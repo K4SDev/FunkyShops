@@ -60,7 +60,7 @@ Shops are saved in `shops.yml` and balances in `balances.yml`.
 ## Notes
 - Tools and armour are only traded unused (full durability).
 - Beta 1.7.3 only supports smoke particles; sparkles and other effects were added in later Minecraft versions.
-- On CraftBukkit 1060, explosions created by other plugins (not TNT or creepers) don't send an event, so no plugin can block them. If such an explosion destroys a shop chest, BetaShop removes that shop automatically.
+- Explosions next to a shop still break the blocks around it as normal; only the shop's chest and sign are spared. (CraftBukkit 1060 has a bug where it ignores plugins protecting blocks from explosions; BetaShop works around it there.)
 - Display items are never saved into the world, so they can't be duplicated or picked up after a restart or chunk reload.
 
 ## Building
