@@ -1,4 +1,4 @@
-package com.k4sdev.betashop;
+package com.k4sdev.funkyshops;
 
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -20,6 +20,10 @@ public class Shop {
     public int amount;
     public long price;                  /* in cents */
     public int signX, signY, signZ;
+
+    /* what's wrong with the shop, for restock warnings (saved) */
+    public static final int OK = 0, SOLD_OUT = 1, CHEST_FULL = 2, OWNER_BROKE = 3;
+    public int problem = OK;
 
     /* runtime only */
     public Item display;
@@ -47,4 +51,6 @@ public class Shop {
     }
 
     public boolean isSelling() { return type == SELL; }
+
+    public String where() { return x + ", " + y + ", " + z; }
 }

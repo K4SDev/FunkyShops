@@ -1,4 +1,4 @@
-package com.k4sdev.betashop;
+package com.k4sdev.funkyshops;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;

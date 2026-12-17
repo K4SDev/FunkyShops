@@ -1,4 +1,4 @@
-package com.k4sdev.betashop;
+package com.k4sdev.funkyshops;
 
 import org.bukkit.ChatColor;
 import org.bukkit.block.Block;
@@ -25,17 +25,26 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerListener;
 import org.bukkit.event.player.PlayerPickupItemEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.WorldListener;
 
 /** All event handling, in the old (CB1060) listener style. */
 public class Listeners {
-    private final BetaShop plugin;
+    private final FunkyShops plugin;
     private final ShopManager shops;
 
     public final PlayerListener player = new PlayerListener() {
-        @Override public void onPlayerJoin(PlayerJoinEvent e) { plugin.economy.ensureAccount(e.getPlayer().getName()); }
+        @Override public void onPlayerJoin(PlayerJoinEvent e) {
+            final Player p = e.getPlayer();
+            plugin.economy.ensureAccount(p.getName());
+            plugin.getServer().getScheduler().scheduleSyncDelayedTask(plugin, new Runnable() {
+                public void run() { plugin.loginSummary(p); }
+            }, 40L);
+        }
+
+        @Override public void onPlayerQuit(PlayerQuitEvent e) { plugin.history.seen(e.getPlayer().getName()); }
 
         @Override public void onPlayerInteract(PlayerInteractEvent e) {
             Block b = e.getClickedBlock();
@@ -47,7 +56,7 @@ public class Listeners {
             if (e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
             boolean isChest = b.getTypeId() == ShopManager.CHEST;
             boolean owner = !s.admin && p.getName().equalsIgnoreCase(s.owner);
-            if (isChest && (owner || (s.admin && p.hasPermission("betashop.admin")))) {
+            if (isChest && (owner || (s.admin && p.hasPermission("funkyshops.admin")))) {
                 return;   /* owner restocks: the chest opens normally (unless another plugin says no) */
             }
             e.setCancelled(true);       /* never let others open the chest */
@@ -169,7 +178,7 @@ public class Listeners {
         @Override public void onChunkLoad(ChunkLoadEvent e) { shops.cleanChunk(e.getChunk()); }
     };
 
-    public Listeners(BetaShop plugin) {
+    public Listeners(FunkyShops plugin) {
         this.plugin = plugin;
         this.shops = plugin.shops;
     }

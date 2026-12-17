@@ -1,4 +1,4 @@
-package com.k4sdev.betashop;
+package com.k4sdev.funkyshops;
 
 import java.io.File;
 import java.util.List;
@@ -15,7 +15,7 @@ import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.config.Configuration;
 
-public class BetaShop extends JavaPlugin {
+public class FunkyShops extends JavaPlugin {
     public static class Cfg {
         public String currencySingular, currencyPlural;
         public long startingBalance;
@@ -28,6 +28,7 @@ public class BetaShop extends JavaPlugin {
     public Cfg cfg;
     public Economy economy;
     public ShopManager shops;
+    public SalesHistory history;
     private int displayTask = -1, smokeTask = -1, saveTask = -1;
 
     @Override
@@ -35,12 +36,14 @@ public class BetaShop extends JavaPlugin {
         getDataFolder().mkdirs();
         loadConfig();
         economy = new Economy(new File(getDataFolder(), "balances.yml"), cfg.startingBalance);
+        history = new SalesHistory(new File(getDataFolder(), "sales.yml"));
         shops = new ShopManager(this, new File(getDataFolder(), "shops.yml"));
         shops.load();
 
         Listeners l = new Listeners(this);
         PluginManager pm = getServer().getPluginManager();
         pm.registerEvent(Event.Type.PLAYER_JOIN, l.player, Event.Priority.Monitor, this);
+        pm.registerEvent(Event.Type.PLAYER_QUIT, l.player, Event.Priority.Monitor, this);
         pm.registerEvent(Event.Type.PLAYER_INTERACT, l.player, Event.Priority.High, this);
         pm.registerEvent(Event.Type.PLAYER_PICKUP_ITEM, l.player, Event.Priority.Highest, this);
         pm.registerEvent(Event.Type.PLAYER_BUCKET_EMPTY, l.player, Event.Priority.Highest, this);
@@ -73,15 +76,16 @@ public class BetaShop extends JavaPlugin {
             public void run() { economy.save(); }
         }, 600L, 600L);
 
-        System.out.println("[BetaShop] version " + getDescription().getVersion() + " enabled, " + shops.all().size() + " shops loaded.");
+        System.out.println("[FunkyShops] version " + getDescription().getVersion() + " enabled, " + shops.all().size() + " shops loaded.");
     }
 
     @Override
     public void onDisable() {
         getServer().getScheduler().cancelTasks(this);
+        if (history != null) for (Player p : getServer().getOnlinePlayers()) history.seen(p.getName());
         if (shops != null) { shops.removeAllDisplays(); shops.save(); }
         if (economy != null) economy.save();
-        System.out.println("[BetaShop] disabled.");
+        System.out.println("[FunkyShops] disabled.");
     }
 
     private void loadConfig() {
@@ -157,14 +161,27 @@ public class BetaShop extends JavaPlugin {
             return true;
         }
         if (n.equals("baltop")) {
-            send(sender, "Richest players:");
-            int i = 1;
-            for (Map.Entry<String, Long> e : economy.top(10))
-                sender.sendMessage(ChatColor.GRAY + "" + (i++) + ". " + ChatColor.WHITE + e.getKey() + ChatColor.GRAY + " - " + ChatColor.GREEN + money(e.getValue()));
+            List<Map.Entry<String, Long>> all = economy.sorted();
+            int pages = Math.max(1, (all.size() + 9) / 10), page = 1;
+            if (a.length > 0) try { page = Integer.parseInt(a[0]); } catch (NumberFormatException e) { }
+            page = Math.max(1, Math.min(pages, page));
+            send(sender, "Richest players" + (pages > 1 ? " (page " + page + "/" + pages + ")" : "") + ":");
+            for (int i = (page - 1) * 10; i < Math.min(all.size(), page * 10); i++) {
+                Map.Entry<String, Long> e = all.get(i);
+                sender.sendMessage(ChatColor.GRAY + "" + (i + 1) + ". " + ChatColor.WHITE + e.getKey() + ChatColor.GRAY + " - " + ChatColor.GREEN + money(e.getValue()));
+            }
+            if (sender instanceof Player) {
+                for (int i = 0; i < all.size(); i++) if (all.get(i).getKey().equalsIgnoreCase(nameOf(sender))) {
+                    if (i < (page - 1) * 10 || i >= page * 10)
+                        sender.sendMessage(ChatColor.GRAY + "You: #" + (i + 1) + " with " + ChatColor.GREEN + money(all.get(i).getValue()));
+                    break;
+                }
+            }
+            if (page < pages) sender.sendMessage(ChatColor.GRAY + "Next page: /baltop " + (page + 1));
             return true;
         }
         if (n.equals("eco")) {
-            if (!perm(sender, "betashop.eco")) { send(sender, ChatColor.RED + "You don't have permission."); return true; }
+            if (!perm(sender, "funkyshops.eco")) { send(sender, ChatColor.RED + "You don't have permission."); return true; }
             if (a.length != 3) return false;
             long amt = Economy.parse(a[2]);
             if (amt < 0) { send(sender, ChatColor.RED + "Enter an amount like 10 or 2.5"); return true; }
@@ -193,7 +210,7 @@ public class BetaShop extends JavaPlugin {
         String sub = a.length == 0 ? "help" : a[0].toLowerCase();
 
         if (sub.equals("create")) {
-            if (!perm(p, "betashop.create")) { send(p, ChatColor.RED + "You don't have permission to make shops."); return true; }
+            if (!perm(p, "funkyshops.create")) { send(p, ChatColor.RED + "You don't have permission to make shops."); return true; }
             if (a.length < 3) { send(p, "Usage: /shop create <sell|buy> <price> [amount] [admin]"); return true; }
             int type;
             if (a[1].equalsIgnoreCase("sell")) type = Shop.SELL;
@@ -212,7 +229,7 @@ public class BetaShop extends JavaPlugin {
                 }
             }
             if (amount < 1 || amount > 64 * 9) { send(p, ChatColor.RED + "Amount must be between 1 and 576."); return true; }
-            if (admin && !perm(p, "betashop.admin")) { send(p, ChatColor.RED + "Only admins can make admin shops."); return true; }
+            if (admin && !perm(p, "funkyshops.admin")) { send(p, ChatColor.RED + "Only admins can make admin shops."); return true; }
             if (!admin && cfg.maxShops > 0 && countShops(p.getName()) >= cfg.maxShops) {
                 send(p, ChatColor.RED + "You already have the maximum of " + cfg.maxShops + " shops."); return true;
             }
@@ -235,7 +252,7 @@ public class BetaShop extends JavaPlugin {
             Shop s = b == null ? null : shops.byBlock(b);
             if (s == null) { send(p, ChatColor.RED + "Look at a shop chest or sign."); return true; }
             boolean mine = !s.admin && p.getName().equalsIgnoreCase(s.owner);
-            boolean admin = perm(p, "betashop.admin");
+            boolean admin = perm(p, "funkyshops.admin");
             if (sub.equals("info")) { shops.info(p, s); return true; }
             if (!mine && !admin) { send(p, ChatColor.RED + "This isn't your shop."); return true; }
             if (sub.equals("remove")) {
@@ -259,13 +276,27 @@ public class BetaShop extends JavaPlugin {
             return true;
         }
 
+        if (sub.equals("sales")) {
+            List<SalesHistory.Entry> l = history.get(p.getName());
+            if (l.isEmpty()) { send(p, "No sales yet."); return true; }
+            int pages = (l.size() + 7) / 8, page = 1;
+            if (a.length > 1) try { page = Integer.parseInt(a[1]); } catch (NumberFormatException e) { }
+            page = Math.max(1, Math.min(pages, page));
+            send(p, "Your shop sales" + (pages > 1 ? " (page " + page + "/" + pages + ")" : "") + ":");
+            for (int i = (page - 1) * 8; i < Math.min(l.size(), page * 8); i++) p.sendMessage(saleLine(l.get(i), true));
+            if (page < pages) p.sendMessage(ChatColor.GRAY + "Older: /shop sales " + (page + 1));
+            return true;
+        }
+
         if (sub.equals("list")) {
             int i = 0;
             for (Shop s : shops.all()) {
                 if (s.admin || !s.owner.equalsIgnoreCase(p.getName())) continue;
                 if (i++ == 0) send(p, "Your shops:");
                 p.sendMessage(ChatColor.GRAY + "- " + ChatColor.WHITE + (s.isSelling() ? "Sells " : "Buys ") + s.amount + " "
-                    + ItemNames.name(s.itemId, s.itemData) + ChatColor.GRAY + " at " + s.x + ", " + s.y + ", " + s.z + " (" + s.world + ")");
+                    + ItemNames.name(s.itemId, s.itemData) + ChatColor.GRAY + " at " + s.x + ", " + s.y + ", " + s.z + " (" + s.world + ")"
+                    + (s.problem == Shop.SOLD_OUT ? ChatColor.YELLOW + " sold out" : s.problem == Shop.CHEST_FULL ? ChatColor.YELLOW + " full"
+                       : s.problem == Shop.OWNER_BROKE ? ChatColor.YELLOW + " no coins" : ""));
             }
             if (i == 0) send(p, "You don't have any shops yet.");
             return true;
@@ -276,9 +307,35 @@ public class BetaShop extends JavaPlugin {
         p.sendMessage(ChatColor.WHITE + "/shop create buy <price> [amount]" + ChatColor.GRAY + " - players sell to you");
         p.sendMessage(ChatColor.WHITE + "/shop set <price> [amount]" + ChatColor.GRAY + " - change a shop");
         p.sendMessage(ChatColor.WHITE + "/shop remove" + ChatColor.GRAY + " - remove your shop");
-        p.sendMessage(ChatColor.WHITE + "/shop info" + ChatColor.GRAY + ", " + ChatColor.WHITE + "/shop list");
+        p.sendMessage(ChatColor.WHITE + "/shop info" + ChatColor.GRAY + ", " + ChatColor.WHITE + "/shop list" + ChatColor.GRAY + ", " + ChatColor.WHITE + "/shop sales");
         p.sendMessage(ChatColor.WHITE + "/money, /pay <player> <amount>, /baltop");
         return true;
+    }
+
+    /** One line of sales history, e.g. "2h ago Steve bought 16 Cobblestone +5 coins". */
+    private String saleLine(SalesHistory.Entry e, boolean withTime) {
+        String line = (withTime ? ChatColor.GRAY + SalesHistory.ago(e.time) + " " : "") + ChatColor.WHITE + e.customer
+            + (e.customerBought ? " bought " : " sold you ") + e.amount + " " + ItemNames.name(e.itemId, e.itemData) + " "
+            + (e.customerBought ? ChatColor.GREEN + "+" : ChatColor.RED + "-") + money(e.price);
+        return line.length() <= 60 ? line : ShopManager.wrap(line).get(0);
+    }
+
+    /** Shown shortly after an owner joins: what sold while they were away, and shops that need attention. */
+    public void loginSummary(Player p) {
+        if (!p.isOnline()) return;
+        List<SalesHistory.Entry> l = history.sinceLastSeen(p.getName());
+        history.seen(p.getName());
+        if (!l.isEmpty()) {
+            long earned = 0, spent = 0;
+            for (SalesHistory.Entry e : l) { if (e.customerBought) earned += e.price; else spent += e.price; }
+            send(p, ChatColor.YELLOW + "While you were away: " + l.size() + (l.size() == 1 ? " trade" : " trades")
+                + (earned > 0 ? ChatColor.GREEN + " +" + money(earned) : "") + (spent > 0 ? ChatColor.RED + " -" + money(spent) : ""));
+            for (int i = 0; i < Math.min(3, l.size()); i++) p.sendMessage(saleLine(l.get(i), true));
+            if (l.size() > 3) p.sendMessage(ChatColor.GRAY + "See all with /shop sales");
+        }
+        List<Shop> bad = shops.problems(p.getName());
+        for (int i = 0; i < Math.min(3, bad.size()); i++) send(p, ChatColor.YELLOW + shops.problemText(bad.get(i)));
+        if (bad.size() > 3) send(p, ChatColor.YELLOW + "...and " + (bad.size() - 3) + " more shops need attention. See /shop list");
     }
 
     /** Asks the other plugins (LWC, Lockette, region plugins...) whether this player may open the chest,

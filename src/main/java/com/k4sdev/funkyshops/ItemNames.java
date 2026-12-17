@@ -1,4 +1,4 @@
-package com.k4sdev.betashop;
+package com.k4sdev.funkyshops;
 
 import org.bukkit.Material;
 

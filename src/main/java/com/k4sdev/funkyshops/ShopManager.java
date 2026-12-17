@@ -1,4 +1,4 @@
-package com.k4sdev.betashop;
+package com.k4sdev.funkyshops;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -39,13 +39,13 @@ public class ShopManager {
     public static final int CHEST = 54, WALL_SIGN = 68;
     private static final BlockFace[] SIDES = { BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST };
 
-    private final BetaShop plugin;
+    private final FunkyShops plugin;
     private final File file;
     private final Map<String, Shop> byChest = new HashMap<String, Shop>();
     private final Map<String, Shop> bySign = new HashMap<String, Shop>();
     private final Set<Integer> displayIds = new HashSet<Integer>();
 
-    public ShopManager(BetaShop plugin, File file) {
+    public ShopManager(FunkyShops plugin, File file) {
         this.plugin = plugin;
         this.file = file;
     }
@@ -69,12 +69,13 @@ public class ShopManager {
                 s.itemId = c.getInt(n + "item", 1);
                 s.itemData = (short) c.getInt(n + "data", 0);
                 s.amount = c.getInt(n + "amount", 1);
+                s.problem = c.getInt(n + "problem", Shop.OK);
                 s.price = Math.round(c.getDouble(n + "price", 1) * 100);
                 String[] sg = c.getString(n + "sign", "0;0;0").split(";");
                 s.signX = Integer.parseInt(sg[0]); s.signY = Integer.parseInt(sg[1]); s.signZ = Integer.parseInt(sg[2]);
                 add(s);
             } catch (Exception e) {
-                plugin.getServer().getLogger().log(Level.WARNING, "[BetaShop] Skipping broken shop entry " + k, e);
+                plugin.getServer().getLogger().log(Level.WARNING, "[FunkyShops] Skipping broken shop entry " + k, e);
             }
         }
     }
@@ -92,6 +93,7 @@ public class ShopManager {
             m.put("item", s.itemId);
             m.put("data", (int) s.itemData);
             m.put("amount", s.amount);
+            m.put("problem", s.problem);
             m.put("price", s.price / 100.0);
             m.put("sign", s.signX + ";" + s.signY + ";" + s.signZ);
             all.put("shop" + (++id), m);
@@ -290,12 +292,16 @@ public class ShopManager {
     }
 
     /** Runs every second: keeps display items in place, alive, and the shop's sign and chest intact. */
+    private int ticks;
+
     public void tick() {
+        boolean checkNow = (++ticks % 5) == 0;
         List<Shop> gone = new ArrayList<Shop>();
         for (Shop s : byChest.values()) {
             World w = plugin.getServer().getWorld(s.world);
             if (w == null) continue;
-            if (!w.isChunkLoaded(s.x >> 4, s.z >> 4)) { removeDisplay(s); continue; }
+            if (!w.isChunkLoaded(s.x >> 4, s.z >> 4)) { removeDisplay(s); if (checkNow) checkStatus(s, w, false); continue; }
+            if (checkNow) checkStatus(s, w, true);
             if (w.getBlockTypeIdAt(s.x, s.y, s.z) != CHEST) { gone.add(s); continue; }
             if (w.getBlockTypeIdAt(s.signX, s.signY, s.signZ) != WALL_SIGN && w.isChunkLoaded(s.signX >> 4, s.signZ >> 4)) placeSign(s, w);
             Block spot = w.getBlockAt(s.x, s.y + 1, s.z);
@@ -313,7 +319,7 @@ public class ShopManager {
             }
         }
         for (Shop s : gone) {
-            plugin.getServer().getLogger().info("[BetaShop] Chest of shop at " + s.key() + " is gone, removing the shop");
+            plugin.getServer().getLogger().info("[FunkyShops] Chest of shop at " + s.key() + " is gone, removing the shop");
             remove(s);
         }
     }
@@ -466,7 +472,7 @@ public class ShopManager {
         String who = s.admin ? "the server" : s.owner;
 
         if (s.isSelling()) {
-            if (!s.admin && count(chest, s) < s.amount) { msg(p, ChatColor.RED + "This shop is out of stock."); return; }
+            if (!s.admin && count(chest, s) < s.amount) { msg(p, ChatColor.RED + "This shop is out of stock."); checkStatus(s, w, true); return; }
             if (eco.get(p.getName()) < s.price) { msg(p, ChatColor.RED + "You need " + price + ", you have " + Economy.num(eco.get(p.getName())) + "."); return; }
             if (space(player, s) < s.amount) { msg(p, ChatColor.RED + "Not enough room in your inventory."); return; }
             if (!eco.take(p.getName(), s.price)) return;
@@ -476,11 +482,13 @@ public class ShopManager {
             msg(p, ChatColor.GREEN + "You bought " + ChatColor.WHITE + item + ChatColor.GREEN + " from " + who + " for " + ChatColor.WHITE + price + ChatColor.GREEN + ".");
             tellOwner(s, ChatColor.GREEN + p.getName() + " bought " + item + " from your shop for " + price + ".");
             eco.save();
+            record(s, p, true);
+            checkStatus(s, w, true);
             log("BUY " + p.getName() + " bought " + item + " from " + who + " for " + Economy.num(s.price) + " at " + s.key());
         } else {
             if (count(player, s) < s.amount) { msg(p, ChatColor.RED + "You need " + item + " to sell here."); return; }
-            if (!s.admin && eco.get(s.owner) < s.price) { msg(p, ChatColor.RED + "The owner can't afford to buy right now."); return; }
-            if (!s.admin && space(chest, s) < s.amount) { msg(p, ChatColor.RED + "This shop's chest is full."); return; }
+            if (!s.admin && eco.get(s.owner) < s.price) { msg(p, ChatColor.RED + "The owner can't afford to buy right now."); checkStatus(s, w, true); return; }
+            if (!s.admin && space(chest, s) < s.amount) { msg(p, ChatColor.RED + "This shop's chest is full."); checkStatus(s, w, true); return; }
             if (!s.admin && !eco.take(s.owner, s.price)) return;
             take(player, s, s.amount);
             if (!s.admin) give(chest, s, s.amount);
@@ -489,8 +497,54 @@ public class ShopManager {
             msg(p, ChatColor.GREEN + "You sold " + ChatColor.WHITE + item + ChatColor.GREEN + " to " + who + " for " + ChatColor.WHITE + price + ChatColor.GREEN + ".");
             tellOwner(s, ChatColor.GREEN + p.getName() + " sold " + item + " to your shop for " + price + ".");
             eco.save();
+            record(s, p, false);
+            checkStatus(s, w, true);
             log("SELL " + p.getName() + " sold " + item + " to " + who + " for " + Economy.num(s.price) + " at " + s.key());
         }
+    }
+
+    private void record(Shop s, Player customer, boolean customerBought) {
+        if (s.admin) return;
+        SalesHistory.Entry e = new SalesHistory.Entry();
+        e.time = System.currentTimeMillis(); e.customer = customer.getName(); e.customerBought = customerBought;
+        e.amount = s.amount; e.itemId = s.itemId; e.itemData = s.itemData; e.price = s.price; e.where = s.where();
+        plugin.history.record(s.owner, e);
+    }
+
+    /* ================= restock warnings ================= */
+
+    /** Works out what's wrong with a shop. Stock and chest space are only known while its chunk is loaded. */
+    public void checkStatus(Shop s, World w, boolean chunkLoaded) {
+        if (s.admin) return;
+        int p = s.problem;
+        if (!s.isSelling() && plugin.economy.get(s.owner) < s.price) p = Shop.OWNER_BROKE;
+        else if (chunkLoaded) {
+            List<Inventory> chest = chestInventories(s.chest(w));
+            if (s.isSelling()) p = count(chest, s) < s.amount ? Shop.SOLD_OUT : Shop.OK;
+            else p = space(chest, s) < s.amount ? Shop.CHEST_FULL : Shop.OK;
+        } else if (p == Shop.OWNER_BROKE) p = Shop.OK;
+        if (p == s.problem) return;
+        s.problem = p;
+        save();
+        if (p == Shop.OK) return;
+        Player o = plugin.getServer().getPlayer(s.owner);
+        if (o != null && o.getName().equalsIgnoreCase(s.owner)) msg(o, ChatColor.YELLOW + problemText(s));
+    }
+
+    public String problemText(Shop s) {
+        String item = ItemNames.name(s.itemId, s.itemData);
+        switch (s.problem) {
+            case Shop.SOLD_OUT: return "Your " + item + " shop at " + s.where() + " is sold out.";
+            case Shop.CHEST_FULL: return "Your shop buying " + item + " at " + s.where() + " is full. Empty the chest so it can buy more.";
+            case Shop.OWNER_BROKE: return "Your shop buying " + item + " at " + s.where() + " has stopped: you need " + plugin.money(s.price) + " for each purchase.";
+        }
+        return "";
+    }
+
+    public List<Shop> problems(String owner) {
+        List<Shop> l = new ArrayList<Shop>();
+        for (Shop s : byChest.values()) if (!s.admin && s.problem != Shop.OK && s.owner.equalsIgnoreCase(owner)) l.add(s);
+        return l;
     }
 
     public void info(Player p, Shop s) {

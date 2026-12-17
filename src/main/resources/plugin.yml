@@ -1,5 +1,5 @@
-name: BetaShop
-main: com.k4sdev.betashop.BetaShop
+name: FunkyShops
+main: com.k4sdev.funkyshops.FunkyShops
 version: "1.0.0"
 author: K4SDev
 description: Chest shops with coins, coloured signs and floating display items, for Minecraft Beta 1.7.3.
@@ -16,17 +16,17 @@ commands:
     usage: /pay <player> <amount>
   baltop:
     description: The richest players.
-    usage: /baltop
+    usage: /baltop [page]
   eco:
     description: Give, take or set a player's coins (admins).
     usage: /eco <give|take|set> <player> <amount>
 permissions:
-  betashop.create:
+  funkyshops.create:
     description: Make your own shops.
     default: true
-  betashop.admin:
+  funkyshops.admin:
     description: Make admin shops with unlimited stock, and manage any shop.
     default: op
-  betashop.eco:
+  funkyshops.eco:
     description: Use /eco to change balances.
     default: op

@@ -1,4 +1,4 @@
-package com.k4sdev.betashop;
+package com.k4sdev.funkyshops;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -92,6 +92,12 @@ public class Economy {
     }
 
     public synchronized List<Map.Entry<String, Long>> top(int n) {
+        List<Map.Entry<String, Long>> l = sorted();
+        return l.size() > n ? l.subList(0, n) : l;
+    }
+
+    /** Everyone, richest first. */
+    public synchronized List<Map.Entry<String, Long>> sorted() {
         List<Map.Entry<String, Long>> l = new ArrayList<Map.Entry<String, Long>>();
         for (Map.Entry<String, Long> e : balances.entrySet()) {
             String nm = names.containsKey(e.getKey()) ? names.get(e.getKey()) : e.getKey();
@@ -102,7 +108,7 @@ public class Economy {
                 return Long.compare(b.getValue(), a.getValue());
             }
         });
-        return l.size() > n ? l.subList(0, n) : l;
+        return l;
     }
 
     /* ---- formatting and parsing ---- */
