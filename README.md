@@ -5,6 +5,7 @@ Works on **CraftBukkit 1060**, **Project Poseidon** and other CB1060-based serve
 
 - Shops are made with a command while looking at a chest. The plugin puts a **coloured sign** on the chest showing what's sold, the amount, the price and the owner.
 - The item for sale **floats above the chest**. It can't be picked up, nothing can be placed on it, and it comes back if it's ever removed. Light **smoke puffs** around it draw attention.
+- Works with chest-protection plugins (LWC, Lockette, region plugins): you can only turn a chest into a shop if you're allowed to open it.
 - Shops **can't be broken** by anyone, not by players, explosions, fire, water, lava or pistons. Only `/shop remove` takes a shop down.
 - **Sell shops** (players buy from you), **buy shops** (players sell to you) and **admin shops** with unlimited stock.
 - Built-in **coins**: `/money`, `/pay`, `/baltop`, plus `/eco` for admins. No other plugin needed.
@@ -61,6 +62,7 @@ Shops are saved in `shops.yml` and balances in `balances.yml`.
 - Tools and armour are only traded unused (full durability).
 - Beta 1.7.3 only supports smoke particles; sparkles and other effects were added in later Minecraft versions.
 - Explosions next to a shop still break the blocks around it as normal; only the shop's chest and sign are spared. (CraftBukkit 1060 has a bug where it ignores plugins protecting blocks from explosions; BetaShop works around it there.)
+- Shop signs can't be rewritten, not even by hacked clients. Falling sand or gravel landing on a shop is knocked off, and items thrown onto a shop slide off, so nobody can fake a display item.
 - Display items are never saved into the world, so they can't be duplicated or picked up after a restart or chunk reload.
 
 ## Building

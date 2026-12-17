@@ -61,9 +61,8 @@ public class ShopManager {
         if (keys == null) return;
         for (String k : keys) {
             try {
-                String[] p = k.split(";");
-                Shop s = new Shop(p[0], Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
                 String n = "shops." + k + ".";
+                Shop s = new Shop(c.getString(n + "world", "world"), c.getInt(n + "x", 0), c.getInt(n + "y", 0), c.getInt(n + "z", 0));
                 s.owner = c.getString(n + "owner", "?");
                 s.type = "buy".equals(c.getString(n + "type", "sell")) ? Shop.BUY : Shop.SELL;
                 s.admin = c.getBoolean(n + "admin", false);
@@ -83,8 +82,10 @@ public class ShopManager {
     public void save() {
         Configuration c = new Configuration(file);
         Map<String, Object> all = new HashMap<String, Object>();
+        int id = 0;
         for (Shop s : byChest.values()) {
             Map<String, Object> m = new HashMap<String, Object>();
+            m.put("world", s.world); m.put("x", s.x); m.put("y", s.y); m.put("z", s.z);
             m.put("owner", s.owner);
             m.put("type", s.type == Shop.BUY ? "buy" : "sell");
             m.put("admin", s.admin);
@@ -93,7 +94,7 @@ public class ShopManager {
             m.put("amount", s.amount);
             m.put("price", s.price / 100.0);
             m.put("sign", s.signX + ";" + s.signY + ";" + s.signZ);
-            all.put(s.key(), m);
+            all.put("shop" + (++id), m);
         }
         c.setProperty("shops", all);
         c.save();
@@ -297,6 +298,12 @@ public class ShopManager {
             if (!w.isChunkLoaded(s.x >> 4, s.z >> 4)) { removeDisplay(s); continue; }
             if (w.getBlockTypeIdAt(s.x, s.y, s.z) != CHEST) { gone.add(s); continue; }
             if (w.getBlockTypeIdAt(s.signX, s.signY, s.signZ) != WALL_SIGN && w.isChunkLoaded(s.signX >> 4, s.signZ >> 4)) placeSign(s, w);
+            Block spot = w.getBlockAt(s.x, s.y + 1, s.z);
+            if (spot.getTypeId() != 0) {
+                List<Block> l = new ArrayList<Block>(); l.add(spot);
+                Explosions.breakBlocks(l, 1.0f);   /* drops it as an item, so nothing is lost */
+            }
+            pushAwayThrownItems(s, w);
             Item it = s.display;
             if (it == null || it.isDead() || !it.getWorld().getName().equals(s.world)
                     || it.getLocation().toVector().distanceSquared(s.displayLocation(w).toVector()) > 0.36) {
@@ -308,6 +315,19 @@ public class ShopManager {
         for (Shop s : gone) {
             plugin.getServer().getLogger().info("[BetaShop] Chest of shop at " + s.key() + " is gone, removing the shop");
             remove(s);
+        }
+    }
+
+    /** Items thrown onto a shop could pose as a fake display item: slide them off the chest. */
+    private void pushAwayThrownItems(Shop s, World w) {
+        for (Entity e : w.getChunkAt(s.x >> 4, s.z >> 4).getEntities()) {
+            if (!(e instanceof Item) || isDisplay(e)) continue;
+            Location l = e.getLocation();
+            if (l.getBlockX() != s.x || l.getBlockZ() != s.z || l.getY() < s.y + 0.9 || l.getY() > s.y + 2.5) continue;
+            double dx = l.getX() - (s.x + 0.5), dz = l.getZ() - (s.z + 0.5);
+            if (Math.abs(dx) < 0.05 && Math.abs(dz) < 0.05) dx = 0.1;
+            double len = Math.sqrt(dx * dx + dz * dz);
+            e.setVelocity(new Vector(dx / len * 0.3, 0.25, dz / len * 0.3));
         }
     }
 
@@ -341,6 +361,7 @@ public class ShopManager {
             Location l = e.getLocation();
             Shop s = byDisplaySpot(l.getBlock());
             if (s == null) continue;
+            if (Math.abs(l.getX() - (s.x + 0.5)) > 0.25 || Math.abs(l.getZ() - (s.z + 0.5)) > 0.25) continue;
             ItemStack st = ((Item) e).getItemStack();
             if (st != null && st.getTypeId() == s.itemId && st.getAmount() == 1) e.remove();
         }
@@ -454,6 +475,7 @@ public class ShopManager {
             p.updateInventory();
             msg(p, ChatColor.GREEN + "You bought " + ChatColor.WHITE + item + ChatColor.GREEN + " from " + who + " for " + ChatColor.WHITE + price + ChatColor.GREEN + ".");
             tellOwner(s, ChatColor.GREEN + p.getName() + " bought " + item + " from your shop for " + price + ".");
+            eco.save();
             log("BUY " + p.getName() + " bought " + item + " from " + who + " for " + Economy.num(s.price) + " at " + s.key());
         } else {
             if (count(player, s) < s.amount) { msg(p, ChatColor.RED + "You need " + item + " to sell here."); return; }
@@ -466,6 +488,7 @@ public class ShopManager {
             p.updateInventory();
             msg(p, ChatColor.GREEN + "You sold " + ChatColor.WHITE + item + ChatColor.GREEN + " to " + who + " for " + ChatColor.WHITE + price + ChatColor.GREEN + ".");
             tellOwner(s, ChatColor.GREEN + p.getName() + " sold " + item + " to your shop for " + price + ".");
+            eco.save();
             log("SELL " + p.getName() + " sold " + item + " to " + who + " for " + Economy.num(s.price) + " at " + s.key());
         }
     }

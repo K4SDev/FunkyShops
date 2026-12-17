@@ -47,6 +47,7 @@ public class BetaShop extends JavaPlugin {
         pm.registerEvent(Event.Type.BLOCK_BREAK, l.block, Event.Priority.Highest, this);
         pm.registerEvent(Event.Type.BLOCK_PLACE, l.block, Event.Priority.Highest, this);
         pm.registerEvent(Event.Type.BLOCK_BURN, l.block, Event.Priority.Highest, this);
+        pm.registerEvent(Event.Type.SIGN_CHANGE, l.block, Event.Priority.Highest, this);
         pm.registerEvent(Event.Type.BLOCK_IGNITE, l.block, Event.Priority.Highest, this);
         pm.registerEvent(Event.Type.BLOCK_FROMTO, l.block, Event.Priority.Highest, this);
         pm.registerEvent(Event.Type.BLOCK_FORM, l.block, Event.Priority.Highest, this);
@@ -151,6 +152,7 @@ public class BetaShop extends JavaPlugin {
             economy.add(toName, amt);
             send(sender, "You paid " + ChatColor.GREEN + money(amt) + ChatColor.WHITE + " to " + toName + ".");
             if (to != null) send(to, nameOf(sender) + " paid you " + ChatColor.GREEN + money(amt) + ChatColor.WHITE + ".");
+            economy.save();
             shops.log("PAY " + nameOf(sender) + " paid " + Economy.num(amt) + " to " + toName);
             return true;
         }
@@ -174,6 +176,7 @@ public class BetaShop extends JavaPlugin {
             else if (op.equals("set")) economy.set(name, amt);
             else return false;
             send(sender, name + " now has " + ChatColor.GREEN + money(economy.get(name)) + ChatColor.WHITE + ".");
+            economy.save();
             shops.log("ECO " + nameOf(sender) + " " + op + " " + Economy.num(amt) + " " + name);
             return true;
         }
@@ -215,6 +218,7 @@ public class BetaShop extends JavaPlugin {
             }
             Block b = target(p);
             if (b == null || b.getTypeId() != ShopManager.CHEST) { send(p, ChatColor.RED + "Look at a chest (within 6 blocks)."); return true; }
+            if (!canOpen(p, b)) { send(p, ChatColor.RED + "You don't have access to this chest."); return true; }
             String err = shops.create(p, b, type, admin, hand, amount, price);
             if (err != null) { send(p, ChatColor.RED + err); return true; }
             String item = amount + " " + ItemNames.name(hand.getTypeId(), ShopManager.isDamageable(hand.getTypeId()) ? 0 : hand.getDurability());
@@ -274,6 +278,20 @@ public class BetaShop extends JavaPlugin {
         p.sendMessage(ChatColor.WHITE + "/shop remove" + ChatColor.GRAY + " - remove your shop");
         p.sendMessage(ChatColor.WHITE + "/shop info" + ChatColor.GRAY + ", " + ChatColor.WHITE + "/shop list");
         p.sendMessage(ChatColor.WHITE + "/money, /pay <player> <amount>, /baltop");
+        return true;
+    }
+
+    /** Asks the other plugins (LWC, Lockette, region plugins...) whether this player may open the chest,
+     *  by sending them the same event a right-click would. Both halves of a double chest are checked. */
+    private boolean canOpen(Player p, Block chest) {
+        Block[] halves = { chest, ShopManager.otherHalf(chest) };
+        for (Block h : halves) {
+            if (h == null) continue;
+            org.bukkit.event.player.PlayerInteractEvent test = new org.bukkit.event.player.PlayerInteractEvent(
+                p, org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK, p.getItemInHand(), h, org.bukkit.block.BlockFace.SELF);
+            getServer().getPluginManager().callEvent(test);
+            if (test.isCancelled()) return false;
+        }
         return true;
     }
 

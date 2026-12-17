@@ -16,6 +16,7 @@ import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.SignChangeEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityListener;
@@ -47,8 +48,7 @@ public class Listeners {
             boolean isChest = b.getTypeId() == ShopManager.CHEST;
             boolean owner = !s.admin && p.getName().equalsIgnoreCase(s.owner);
             if (isChest && (owner || (s.admin && p.hasPermission("betashop.admin")))) {
-                e.setCancelled(false);   /* owner restocks: open normally, even if another plugin blocked it */
-                return;
+                return;   /* owner restocks: the chest opens normally (unless another plugin says no) */
             }
             e.setCancelled(true);       /* never let others open the chest */
             if (owner) { shops.info(p, s); return; }
@@ -89,6 +89,17 @@ public class Listeners {
                     ShopManager.msg(e.getPlayer(), ChatColor.RED + "You can't place a chest next to someone else's shop.");
                 }
             }
+        }
+
+        @Override public void onSignChange(SignChangeEvent e) {
+            final Shop s = shops.bySign(e.getBlock());
+            if (s == null) return;
+            e.setCancelled(true);
+            /* the editing client already shows its own text: send the real text back to everyone */
+            final org.bukkit.World w = e.getBlock().getWorld();
+            plugin.getServer().getScheduler().scheduleSyncDelayedTask(plugin, new Runnable() {
+                public void run() { shops.placeSign(s, w); }
+            }, 2L);
         }
 
         @Override public void onBlockBurn(BlockBurnEvent e) { if (shops.byBlock(e.getBlock()) != null) e.setCancelled(true); }
