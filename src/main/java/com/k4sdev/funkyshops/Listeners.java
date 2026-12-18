@@ -96,6 +96,9 @@ public class Listeners {
                 if (s != null && (s.admin || !e.getPlayer().getName().equalsIgnoreCase(s.owner))) {
                     e.setCancelled(true);
                     ShopManager.msg(e.getPlayer(), ChatColor.RED + "You can't place a chest next to someone else's shop.");
+                } else if (s != null && b.getRelative(BlockFace.UP).getTypeId() != 0) {
+                    e.setCancelled(true);   /* the display item will float above both halves */
+                    ShopManager.msg(e.getPlayer(), ChatColor.RED + "Clear the space above first: the display item floats over the whole double chest.");
                 }
             }
         }

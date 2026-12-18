@@ -41,15 +41,6 @@ public class Shop {
     public Block chest(World w) { return w.getBlockAt(x, y, z); }
     public Block sign(World w) { return w.getBlockAt(signX, signY, signZ); }
 
-    /** The air block above the chest, where the display item floats. */
-    public boolean isDisplaySpot(Block b) {
-        return b.getX() == x && b.getY() == y + 1 && b.getZ() == z && b.getWorld().getName().equals(world);
-    }
-
-    public Location displayLocation(World w) {
-        return new Location(w, x + 0.5, y + 1.1, z + 0.5);
-    }
-
     public boolean isSelling() { return type == SELL; }
 
     public String where() { return x + ", " + y + ", " + z; }

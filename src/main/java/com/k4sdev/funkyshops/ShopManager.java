@@ -135,9 +135,26 @@ public class ShopManager {
 
     /** Is this block the space above a shop chest? */
     public Shop byDisplaySpot(Block b) {
-        Block below = b.getRelative(BlockFace.DOWN);
-        Shop s = byChest.get(key(below));
-        return s != null && s.isDisplaySpot(b) ? s : null;
+        if (b.getY() < 1) return null;
+        return byChest(b.getRelative(BlockFace.DOWN));   /* above either half of a (double) chest */
+    }
+
+    /** Where the display item floats: above the chest, or in the middle of a double chest. */
+    public Location displayLocation(Shop s, World w) {
+        double x = s.x + 0.5, z = s.z + 0.5;
+        Block o = otherHalf(s.chest(w));
+        if (o != null) { x = (s.x + o.getX()) / 2.0 + 0.5; z = (s.z + o.getZ()) / 2.0 + 0.5; }
+        return new Location(w, x, s.y + 1.1, z);
+    }
+
+    /** The air blocks above the shop chest (two for a double chest). */
+    public List<Block> displaySpots(Shop s, World w) {
+        List<Block> l = new ArrayList<Block>();
+        Block c = s.chest(w);
+        l.add(c.getRelative(BlockFace.UP));
+        Block o = otherHalf(c);
+        if (o != null) l.add(o.getRelative(BlockFace.UP));
+        return l;
     }
 
     public static Block otherHalf(Block b) {
@@ -155,9 +172,9 @@ public class ShopManager {
     /** Returns an error message, or null when the shop was made. */
     public String create(Player p, Block chest, int type, boolean admin, ItemStack item, int amount, long price) {
         if (byChest(chest) != null) return "This chest is already a shop.";
-        Block above = chest.getRelative(BlockFace.UP);
-        if (above.getTypeId() != 0) return "The space above the chest must be empty, for the display item.";
         Block other = otherHalf(chest);
+        if (chest.getRelative(BlockFace.UP).getTypeId() != 0 || (other != null && other.getRelative(BlockFace.UP).getTypeId() != 0))
+            return "The space above the chest must be empty, for the display item.";
         if (other != null && byChest.containsKey(key(other))) return "The other half of this chest is already a shop.";
         Block signSpot = findSignSpot(p, chest);
         if (signSpot == null) return "There is no free side next to the chest for the sign.";
@@ -275,8 +292,8 @@ public class ShopManager {
     public void spawnDisplay(Shop s, World w) {
         removeDisplay(s);
         if (!w.isChunkLoaded(s.x >> 4, s.z >> 4)) return;
-        if (w.getBlockAt(s.x, s.y + 1, s.z).getTypeId() != 0) return;
-        Item it = w.dropItem(s.displayLocation(w), new ItemStack(s.itemId, 1, s.itemData));
+        for (Block b : displaySpots(s, w)) if (b.getTypeId() != 0) return;
+        Item it = w.dropItem(displayLocation(s, w), new ItemStack(s.itemId, 1, s.itemData));
         it.setVelocity(new Vector(0, 0, 0));
         keepAlive(it);
         s.display = it;
@@ -304,15 +321,14 @@ public class ShopManager {
             if (checkNow) checkStatus(s, w, true);
             if (w.getBlockTypeIdAt(s.x, s.y, s.z) != CHEST) { gone.add(s); continue; }
             if (w.getBlockTypeIdAt(s.signX, s.signY, s.signZ) != WALL_SIGN && w.isChunkLoaded(s.signX >> 4, s.signZ >> 4)) placeSign(s, w);
-            Block spot = w.getBlockAt(s.x, s.y + 1, s.z);
-            if (spot.getTypeId() != 0) {
+            for (Block spot : displaySpots(s, w)) if (spot.getTypeId() != 0) {
                 List<Block> l = new ArrayList<Block>(); l.add(spot);
                 Explosions.breakBlocks(l, 1.0f);   /* drops it as an item, so nothing is lost */
             }
             pushAwayThrownItems(s, w);
             Item it = s.display;
             if (it == null || it.isDead() || !it.getWorld().getName().equals(s.world)
-                    || it.getLocation().toVector().distanceSquared(s.displayLocation(w).toVector()) > 0.36) {
+                    || it.getLocation().toVector().distanceSquared(displayLocation(s, w).toVector()) > 0.09) {
                 spawnDisplay(s, w);
             } else {
                 keepAlive(it);
@@ -326,11 +342,14 @@ public class ShopManager {
 
     /** Items thrown onto a shop could pose as a fake display item: slide them off the chest. */
     private void pushAwayThrownItems(Shop s, World w) {
-        for (Entity e : w.getChunkAt(s.x >> 4, s.z >> 4).getEntities()) {
+        Location c = displayLocation(s, w);
+        Set<Chunk> chunks = new HashSet<Chunk>();
+        for (Block spot : displaySpots(s, w)) chunks.add(spot.getChunk());
+        for (Chunk ch : chunks) for (Entity e : ch.getEntities()) {
             if (!(e instanceof Item) || isDisplay(e)) continue;
             Location l = e.getLocation();
-            if (l.getBlockX() != s.x || l.getBlockZ() != s.z || l.getY() < s.y + 0.9 || l.getY() > s.y + 2.5) continue;
-            double dx = l.getX() - (s.x + 0.5), dz = l.getZ() - (s.z + 0.5);
+            if (l.getY() < s.y + 0.9 || l.getY() > s.y + 2.5 || byDisplaySpot(w.getBlockAt(l.getBlockX(), s.y + 1, l.getBlockZ())) != s) continue;
+            double dx = l.getX() - c.getX(), dz = l.getZ() - c.getZ();
             if (Math.abs(dx) < 0.05 && Math.abs(dz) < 0.05) dx = 0.1;
             double len = Math.sqrt(dx * dx + dz * dz);
             e.setVelocity(new Vector(dx / len * 0.3, 0.25, dz / len * 0.3));
@@ -346,7 +365,8 @@ public class ShopManager {
             Location l = s.display.getLocation();
             for (Player p : online) {
                 if (p.getWorld().getName().equals(s.world) && p.getLocation().distanceSquared(l) < 24 * 24) {
-                    l.getWorld().playEffect(new Location(l.getWorld(), s.x + 0.5, s.y + 1.2, s.z + 0.5), Effect.SMOKE, 4);
+                    Location d = displayLocation(s, l.getWorld());
+                    l.getWorld().playEffect(new Location(l.getWorld(), d.getX(), s.y + 1.2, d.getZ()), Effect.SMOKE, 4);
                     break;
                 }
             }
@@ -356,7 +376,13 @@ public class ShopManager {
     /** Display items are never saved with the chunk; remove ours before it unloads. */
     public void chunkUnload(Chunk c) {
         for (Shop s : byChest.values()) {
-            if (s.world.equals(c.getWorld().getName()) && (s.x >> 4) == c.getX() && (s.z >> 4) == c.getZ()) removeDisplay(s);
+            if (!s.world.equals(c.getWorld().getName())) continue;
+            boolean here = (s.x >> 4) == c.getX() && (s.z >> 4) == c.getZ();
+            if (s.display != null) {
+                Location l = s.display.getLocation();
+                if ((l.getBlockX() >> 4) == c.getX() && (l.getBlockZ() >> 4) == c.getZ()) here = true;
+            }
+            if (here) removeDisplay(s);
         }
     }
 
@@ -367,7 +393,8 @@ public class ShopManager {
             Location l = e.getLocation();
             Shop s = byDisplaySpot(l.getBlock());
             if (s == null) continue;
-            if (Math.abs(l.getX() - (s.x + 0.5)) > 0.25 || Math.abs(l.getZ() - (s.z + 0.5)) > 0.25) continue;
+            Location d = displayLocation(s, c.getWorld());
+            if (Math.abs(l.getX() - d.getX()) > 0.25 || Math.abs(l.getZ() - d.getZ()) > 0.25) continue;
             ItemStack st = ((Item) e).getItemStack();
             if (st != null && st.getTypeId() == s.itemId && st.getAmount() == 1) e.remove();
         }
