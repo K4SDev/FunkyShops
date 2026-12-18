@@ -1,6 +1,6 @@
 name: FunkyShops
 main: com.k4sdev.funkyshops.FunkyShops
-version: "1.0.0"
+version: "1.0.1"
 author: K4SDev
 description: Chest shops with coins, coloured signs and floating display items, for Minecraft Beta 1.7.3.
 commands:
